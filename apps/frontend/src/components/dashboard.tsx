@@ -6,11 +6,9 @@ import {
 	type Board,
 	type BoardListItem,
 	type CreateBoard,
-	createApiClient,
 	validateBoard,
 } from "../lib/api";
-import { useBoards, useMe, useRefresh } from "../lib/workspace";
-import { useIdentity } from "./providers";
+import { useApi, useBoards, useMe, useRefresh } from "../lib/workspace";
 import { Button, ErrorNotice, Loading } from "./ui";
 import { AppShell } from "./workspace/app-shell";
 export function CreateBoardForm({
@@ -20,8 +18,7 @@ export function CreateBoardForm({
 	onClose: () => void;
 	onCreated: (board: Board) => void;
 }) {
-	const { getToken } = useIdentity();
-	const api = createApiClient(getToken);
+	const api = useApi();
 	const busy = useRef(false);
 	const titleInput = useRef<HTMLInputElement>(null);
 	useEffect(() => {

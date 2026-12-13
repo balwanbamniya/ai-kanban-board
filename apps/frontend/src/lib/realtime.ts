@@ -8,12 +8,12 @@ export interface Presence {
 	avatarUrl?: string | null;
 }
 export function useRealtime(boardId: string, enabled: boolean) {
-	const { getToken, userId } = useIdentity();
+	const { sessionToken, userId, apiOrigin } = useIdentity();
 	const refresh = useRefresh();
 	const refreshRef = useRef(refresh);
 	refreshRef.current = refresh;
-	const tokenRef = useRef(getToken);
-	tokenRef.current = getToken;
+	const tokenRef = useRef(sessionToken);
+	tokenRef.current = sessionToken;
 	const socketRef = useRef<Socket | null>(null);
 	const [status, setStatus] = useState("Connecting");
 	const [people, setPeople] = useState<Presence[]>([]);
@@ -25,17 +25,12 @@ export function useRealtime(boardId: string, enabled: boolean) {
 		if (!enabled || !userId) return;
 		let stopped = false;
 		const seen = new Set<string>();
-		const base = (
-			import.meta.env.VITE_API_BASE_URL || "http://localhost:3001/api/v1"
-		).replace(/\/api\/v1\/?$/, "");
+		const base = apiOrigin.replace(/\/$/, "");
 		const socket = io(`${base}/realtime`, {
 			autoConnect: false,
-			auth: async (callback) => {
-				try {
-					callback({ token: await tokenRef.current() });
-				} catch {
-					callback({ token: null });
-				}
+			withCredentials: true,
+			auth: (callback) => {
+				callback({ token: tokenRef.current ?? null });
 			},
 		});
 		socketRef.current = socket;
@@ -99,15 +94,8 @@ export function useRealtime(boardId: string, enabled: boolean) {
 			void refreshRef.current();
 		});
 		socket.connect();
-		const renew = setInterval(() => {
-			if (!stopped) {
-				socket.disconnect();
-				socket.connect();
-			}
-		}, 50_000);
 		return () => {
 			stopped = true;
-			clearInterval(renew);
 			socket.emit("board:leave", { boardId });
 			socket.removeAllListeners();
 			socket.disconnect();
@@ -115,7 +103,7 @@ export function useRealtime(boardId: string, enabled: boolean) {
 			setPeople([]);
 			setCursors({});
 		};
-	}, [boardId, enabled, userId]);
+	}, [boardId, enabled, userId, apiOrigin]);
 	function sendCursor(x: number, y: number) {
 		if (Date.now() - lastCursor.current < 100) return;
 		lastCursor.current = Date.now();

@@ -1,7 +1,10 @@
 import { createServerFn } from "@tanstack/react-start";
-export const authConfigured = Boolean(
-	import.meta.env.VITE_CLERK_PUBLISHABLE_KEY,
-);
+import { getRequestHeader } from "@tanstack/react-start/server";
+
+function getApiOrigin(): string {
+	return (process.env.API_ORIGIN || "http://localhost:3001").replace(/\/$/, "");
+}
+
 export function safeDestination(value: unknown): string {
 	if (
 		typeof value !== "string" ||
@@ -43,11 +46,29 @@ export function safeDestination(value: unknown): string {
 	}
 	return url.pathname + (query.size ? `?${query}` : "");
 }
+
+export const getRuntimeConfig = createServerFn({ method: "GET" }).handler(
+	async () => ({
+		apiOrigin: getApiOrigin(),
+	}),
+);
+
 export const getSession = createServerFn({ method: "GET" }).handler(
 	async () => {
-		if (!import.meta.env.VITE_CLERK_PUBLISHABLE_KEY) return { userId: null };
-		const { auth } = await import("@clerk/tanstack-react-start/server");
-		const session = await auth();
-		return { userId: session.userId };
+		const cookie = getRequestHeader("cookie");
+		if (!cookie) return { userId: null };
+		try {
+			const response = await fetch(`${getApiOrigin()}/api/auth/get-session`, {
+				headers: { cookie },
+				cache: "no-store",
+			});
+			if (!response.ok) return { userId: null };
+			const data = (await response.json()) as {
+				user?: { id?: string };
+			} | null;
+			return { userId: data?.user?.id ?? null };
+		} catch {
+			return { userId: null };
+		}
 	},
 );

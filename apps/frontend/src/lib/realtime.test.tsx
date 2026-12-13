@@ -10,13 +10,16 @@ const mock = vi.hoisted(() => ({
 	disconnect: vi.fn(),
 	emit: vi.fn(),
 	removeAllListeners: vi.fn(),
-	token: vi.fn(async () => "fresh-token"),
 	options: {
-		auth: async (_callback: (value: { token: string | null }) => void) => {},
+		auth: (_callback: (value: { token: string | null }) => void) => {},
 	},
 }));
 vi.mock("../components/providers", () => ({
-	useIdentity: () => ({ userId: "u1", getToken: mock.token }),
+	useIdentity: () => ({
+		userId: "u1",
+		sessionToken: "fresh-token",
+		apiOrigin: "http://localhost:3001",
+	}),
 }));
 vi.mock("./workspace", () => ({ useRefresh: () => mock.refresh }));
 vi.mock("socket.io-client", () => ({

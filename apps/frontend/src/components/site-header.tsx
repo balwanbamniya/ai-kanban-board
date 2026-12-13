@@ -1,8 +1,8 @@
-import { UserButton } from "@clerk/tanstack-react-start";
 import { Link } from "@tanstack/react-router";
 import { ArrowUpRight } from "lucide-react";
 import { useIdentity } from "./providers";
 import { Brand } from "./ui";
+import { UserMenu } from "./user-menu";
 export function SiteHeader({ workspace = false }: { workspace?: boolean }) {
 	const { userId, isLoaded } = useIdentity();
 	return (
@@ -23,7 +23,7 @@ export function SiteHeader({ workspace = false }: { workspace?: boolean }) {
 						>
 							Your workspace <ArrowUpRight size={15} />
 						</Link>
-						<UserButton />
+						<UserMenu />
 					</>
 				) : (
 					<>

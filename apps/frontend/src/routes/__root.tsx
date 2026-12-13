@@ -4,10 +4,12 @@ import { TanStackRouterDevtoolsPanel } from "@tanstack/react-router-devtools";
 import type { ReactNode } from "react";
 import { NotFoundPage } from "../components/not-found-page";
 import { Providers } from "../components/providers";
+import { getRuntimeConfig } from "../lib/auth";
 
 import appCss from "../styles.css?url";
 
 export const Route = createRootRoute({
+	loader: () => getRuntimeConfig(),
 	head: () => ({
 		meta: [
 			{
@@ -47,6 +49,7 @@ export const Route = createRootRoute({
 });
 
 function RootDocument({ children }: { children: ReactNode }) {
+	const config = Route.useLoaderData();
 	return (
 		<html lang="en">
 			<head>
@@ -56,7 +59,7 @@ function RootDocument({ children }: { children: ReactNode }) {
 				<a href="#main-content" className="skip-link">
 					Skip to content
 				</a>
-				<Providers>{children}</Providers>
+				<Providers apiOrigin={config?.apiOrigin}>{children}</Providers>
 				{import.meta.env.DEV && (
 					<TanStackDevtools
 						config={{

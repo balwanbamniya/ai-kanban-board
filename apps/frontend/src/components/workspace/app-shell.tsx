@@ -1,4 +1,3 @@
-import { UserButton } from "@clerk/tanstack-react-start";
 import { Link } from "@tanstack/react-router";
 import {
 	CalendarDays,
@@ -13,6 +12,7 @@ import { usePreferences } from "../../lib/preferences";
 import { useMe } from "../../lib/workspace";
 import { useIdentity } from "../providers";
 import { Brand, Button, ErrorNotice, Loading } from "../ui";
+import { UserMenu } from "../user-menu";
 import { Modal } from "./primitives";
 
 const navigation = [
@@ -68,7 +68,7 @@ export function AppShell({ children }: { children: ReactNode }) {
 						<Menu size={20} />
 					</Button>
 					<span>YOUR WORK, WITH A LITTLE MORE CLARITY.</span>
-					{userId && <UserButton />}
+					{userId && <UserMenu />}
 				</header>
 				<main id="main-content" className="app-main">
 					{!isLoaded || (me.isPending && userId) ? (

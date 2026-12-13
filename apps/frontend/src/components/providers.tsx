@@ -1,27 +1,43 @@
-import { ClerkProvider, useAuth } from "@clerk/tanstack-react-start";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
 	createContext,
 	type ReactNode,
 	useContext,
 	useEffect,
+	useMemo,
 	useState,
 } from "react";
-import { authConfigured } from "../lib/auth";
+import { authClient } from "../lib/auth-client";
 
-interface Identity {
+export interface SessionUser {
+	id: string;
+	name: string;
+	email: string;
+	image?: string | null;
+}
+
+export interface Identity {
 	isLoaded: boolean;
 	userId: string | null;
-	getToken: () => Promise<string | null>;
+	sessionToken: string | null;
+	user: SessionUser | null;
+	apiOrigin: string;
+	signOut: () => Promise<void>;
 }
+
 const IdentityContext = createContext<Identity>({
 	isLoaded: true,
 	userId: null,
-	getToken: async () => null,
+	sessionToken: null,
+	user: null,
+	apiOrigin: "http://localhost:3001",
+	signOut: async () => {},
 });
+
 export function useIdentity() {
 	return useContext(IdentityContext);
 }
+
 function QueryScope({ children }: { children: ReactNode }) {
 	const [client] = useState(
 		() =>
@@ -40,62 +56,58 @@ function QueryScope({ children }: { children: ReactNode }) {
 	);
 	return <QueryClientProvider client={client}>{children}</QueryClientProvider>;
 }
-function AuthenticatedProviders({ children }: { children: ReactNode }) {
-	const { isLoaded, userId, sessionId, getToken } = useAuth();
+
+export function Providers({
+	children,
+	apiOrigin = "http://localhost:3001",
+}: {
+	children: ReactNode;
+	apiOrigin?: string;
+}) {
+	const { data, isPending } = authClient.useSession();
+	const userId = data?.user?.id ?? null;
+	const sessionId = data?.session?.id ?? null;
+	const sessionToken = data?.session?.token ?? null;
+	const rawUser = data?.user;
+	const userName = rawUser?.name ?? null;
+	const userEmail = rawUser?.email ?? null;
+	const userImage = rawUser?.image ?? null;
+
+	const identity = useMemo<Identity>(
+		() => ({
+			isLoaded: !isPending,
+			userId,
+			sessionToken,
+			user:
+				userId && userName && userEmail
+					? {
+							id: userId,
+							name: userName,
+							email: userEmail,
+							image: userImage,
+						}
+					: null,
+			apiOrigin,
+			signOut: async () => {
+				await authClient.signOut();
+			},
+		}),
+		[
+			isPending,
+			userId,
+			sessionToken,
+			userName,
+			userEmail,
+			userImage,
+			apiOrigin,
+		],
+	);
+
 	return (
-		<IdentityContext.Provider
-			value={{
-				isLoaded: Boolean(isLoaded),
-				userId: userId ?? null,
-				getToken: () => getToken({ skipCache: true }),
-			}}
-		>
+		<IdentityContext.Provider value={identity}>
 			<QueryScope key={`${userId ?? "guest"}:${sessionId ?? "none"}`}>
 				{children}
 			</QueryScope>
 		</IdentityContext.Provider>
-	);
-}
-export function Providers({ children }: { children: ReactNode }) {
-	if (!authConfigured) return <QueryScope>{children}</QueryScope>;
-	return (
-		<ClerkProvider
-			publishableKey={import.meta.env.VITE_CLERK_PUBLISHABLE_KEY}
-			signInUrl="/login"
-			signUpUrl="/register"
-			signInFallbackRedirectUrl="/dashboard"
-			signUpFallbackRedirectUrl="/dashboard"
-			afterSignOutUrl="/"
-			appearance={{
-				variables: {
-					colorPrimary: "#BF4F2B",
-					colorBackground: "#FFFEFA",
-					colorForeground: "#242620",
-					colorMutedForeground: "#6B6D62",
-					fontFamily: '"DM Sans", sans-serif',
-					borderRadius: "0.75rem",
-				},
-				elements: {
-					rootBox: { width: "100%", maxWidth: "100%" },
-					cardBox: {
-						width: "100%",
-						maxWidth: "100%",
-						boxShadow: "none",
-						border: "1px solid #ddd8cb",
-						borderRadius: "16px",
-					},
-					card: { background: "#fffefa", boxShadow: "none" },
-					formFieldInput: { minHeight: "44px" },
-					socialButtonsBlockButton: { minHeight: "44px" },
-					formButtonPrimary: {
-						minHeight: "44px",
-						boxShadow: "none",
-						backgroundImage: "none",
-					},
-				},
-			}}
-		>
-			<AuthenticatedProviders>{children}</AuthenticatedProviders>
-		</ClerkProvider>
 	);
 }

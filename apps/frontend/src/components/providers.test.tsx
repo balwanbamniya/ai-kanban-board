@@ -1,21 +1,29 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { cleanup, render, screen } from "@testing-library/react";
-import { type ReactNode, useEffect } from "react";
+import { useEffect } from "react";
 import { afterEach, expect, it, vi } from "vitest";
 import { Providers } from "./providers";
 
-const session = vi.hoisted(() => ({
-	userId: "user-a" as string | null,
-	sessionId: "session-a" as string | null,
-	isLoaded: true,
-	getToken: vi.fn().mockResolvedValue("token"),
+const sessionState = vi.hoisted(() => ({
+	data: {
+		user: { id: "user-a", name: "User A", email: "a@example.com" },
+		session: { id: "session-a", token: "token-a" },
+	} as {
+		user: { id: string; name: string; email: string };
+		session: { id: string; token: string };
+	} | null,
+	isPending: false,
 }));
-vi.mock("../lib/auth", () => ({ authConfigured: true }));
-vi.mock("@clerk/tanstack-react-start", () => ({
-	ClerkProvider: ({ children }: { children: ReactNode }) => children,
-	useAuth: () => session,
+
+vi.mock("../lib/auth-client", () => ({
+	authClient: {
+		useSession: () => sessionState,
+		signOut: vi.fn().mockResolvedValue({}),
+	},
 }));
+
 afterEach(cleanup);
+
 it("clears old private queries and creates a separate cache on account change and logout", () => {
 	const clients: ReturnType<typeof useQueryClient>[] = [];
 	function Probe() {
@@ -32,8 +40,10 @@ it("clears old private queries and creates a separate cache on account change an
 	);
 	const first = clients[0];
 	first?.setQueryData(["private"], "Account A board");
-	session.userId = "user-b";
-	session.sessionId = "session-b";
+	sessionState.data = {
+		user: { id: "user-b", name: "User B", email: "b@example.com" },
+		session: { id: "session-b", token: "token-b" },
+	};
 	view.rerender(
 		<Providers>
 			<Probe />
@@ -44,8 +54,7 @@ it("clears old private queries and creates a separate cache on account change an
 	expect(clients[1]).not.toBe(first);
 	const second = clients[1];
 	second?.setQueryData(["private"], "Account B board");
-	session.userId = null;
-	session.sessionId = null;
+	sessionState.data = null;
 	view.rerender(
 		<Providers>
 			<Probe />

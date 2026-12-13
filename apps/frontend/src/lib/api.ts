@@ -53,10 +53,7 @@ export class ApiError extends Error {
 		this.name = "ApiError";
 	}
 }
-export function createApiClient(
-	getToken: () => Promise<string | null>,
-	baseUrl = import.meta.env.VITE_API_BASE_URL || "http://localhost:3001/api/v1",
-) {
+export function createApiClient(baseUrl = "/api/v1") {
 	return async function request<T>(
 		path: string,
 		options: {
@@ -65,19 +62,13 @@ export function createApiClient(
 			method?: "GET" | "POST" | "PATCH" | "DELETE";
 		} = {},
 	): Promise<T> {
-		const token = await getToken();
-		if (!token)
-			throw new ApiError(
-				"Your session has expired. Please sign in again.",
-				401,
-			);
 		let response: Response;
 		try {
 			response = await fetch(`${baseUrl.replace(/\/$/, "")}${path}`, {
 				method: options.method ?? (options.body ? "POST" : "GET"),
 				cache: "no-store",
+				credentials: "include",
 				headers: {
-					Authorization: `Bearer ${token}`,
 					Accept: "application/json",
 					...(options.body ? { "Content-Type": "application/json" } : {}),
 				},

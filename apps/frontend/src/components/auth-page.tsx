@@ -1,13 +1,69 @@
-import { SignIn, SignUp } from "@clerk/tanstack-react-start";
-import { Link, useLocation } from "@tanstack/react-router";
+import { Link, useLocation, useNavigate } from "@tanstack/react-router";
 import { ArrowLeft, Check, Sparkles } from "lucide-react";
-import { authConfigured, safeDestination } from "../lib/auth";
-import { useIdentity } from "./providers";
-import { Brand, Loading } from "./ui";
+import { type FormEvent, useState } from "react";
+import { safeDestination } from "../lib/auth";
+import { authClient } from "../lib/auth-client";
+import { Brand, Button } from "./ui";
+
 export function AuthPage({ mode }: { mode: "login" | "register" }) {
 	const login = mode === "login";
 	const destination = safeDestination(useLocation().search.redirect);
-	const { isLoaded } = useIdentity();
+	const navigate = useNavigate();
+	const [name, setName] = useState("");
+	const [email, setEmail] = useState("");
+	const [password, setPassword] = useState("");
+	const [error, setError] = useState<string | null>(null);
+	const [pending, setPending] = useState(false);
+
+	async function handleSubmit(event: FormEvent<HTMLFormElement>) {
+		event.preventDefault();
+		setError(null);
+		const trimmedEmail = email.trim();
+		const trimmedName = name.trim();
+		if (!login && trimmedName.length < 1) {
+			setError("Please enter your name.");
+			return;
+		}
+		if (!trimmedEmail) {
+			setError("Please enter your email address.");
+			return;
+		}
+		if (password.length < 8) {
+			setError("Password must be at least 8 characters.");
+			return;
+		}
+
+		setPending(true);
+		try {
+			const result = login
+				? await authClient.signIn.email({
+						email: trimmedEmail,
+						password,
+					})
+				: await authClient.signUp.email({
+						name: trimmedName,
+						email: trimmedEmail,
+						password,
+					});
+
+			if (result.error) {
+				setError(
+					result.error.message ||
+						(login
+							? "Invalid email or password."
+							: "Could not create your account."),
+				);
+				return;
+			}
+
+			void navigate({ href: destination });
+		} catch {
+			setError("Unable to reach the authentication server. Please try again.");
+		} finally {
+			setPending(false);
+		}
+	}
+
 	return (
 		<main id="main-content" className="auth-layout">
 			<aside className="auth-editorial">
@@ -70,28 +126,68 @@ export function AuthPage({ mode }: { mode: "login" | "register" }) {
 							? "Sign in to find your workspace, just as you left it."
 							: "Create your account. Give your ideas a place to grow."}
 					</p>
-					{authConfigured && !isLoaded && (
-						<Loading>Preparing secure sign-in…</Loading>
-					)}
-					{authConfigured ? (
-						login ? (
-							<SignIn
-								routing="hash"
-								signUpUrl={`/register?redirect=${encodeURIComponent(destination)}`}
-								forceRedirectUrl={destination}
+					<form
+						className="auth-card auth-form"
+						onSubmit={handleSubmit}
+						noValidate
+					>
+						{!login && (
+							<label className="field">
+								Name
+								<input
+									type="text"
+									name="name"
+									autoComplete="name"
+									required
+									value={name}
+									onChange={(e) => setName(e.target.value)}
+									placeholder="Alex Rivera"
+									disabled={pending}
+								/>
+							</label>
+						)}
+						<label className="field">
+							Email
+							<input
+								type="email"
+								name="email"
+								autoComplete="email"
+								required
+								value={email}
+								onChange={(e) => setEmail(e.target.value)}
+								placeholder="you@example.com"
+								disabled={pending}
 							/>
-						) : (
-							<SignUp
-								routing="hash"
-								signInUrl={`/login?redirect=${encodeURIComponent(destination)}`}
-								forceRedirectUrl={destination}
+						</label>
+						<label className="field">
+							Password
+							<input
+								type="password"
+								name="password"
+								autoComplete={login ? "current-password" : "new-password"}
+								required
+								minLength={8}
+								value={password}
+								onChange={(e) => setPassword(e.target.value)}
+								placeholder="At least 8 characters"
+								disabled={pending}
 							/>
-						)
-					) : (
-						<div className="error-notice" role="status">
-							Sign-in is not available yet. Please try again later.
-						</div>
-					)}
+						</label>
+						{error && (
+							<div className="error-notice" role="alert">
+								{error}
+							</div>
+						)}
+						<Button type="submit" className="auth-primary" disabled={pending}>
+							{pending
+								? login
+									? "Signing in…"
+									: "Creating account…"
+								: login
+									? "Sign in"
+									: "Create account"}
+						</Button>
+					</form>
 					<p className="auth-alternative">
 						{login ? "New around here?" : "Already have an account?"}{" "}
 						<Link

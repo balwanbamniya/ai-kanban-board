@@ -13,7 +13,10 @@ import { dayKey, monthDays, TaskViews } from "./task-views";
 const identity = vi.hoisted(() => ({
 	userId: "clerk-1" as string | null,
 	isLoaded: true,
-	getToken: async () => "session",
+	sessionToken: "session" as string | null,
+	user: { id: "clerk-1", name: "Owner", email: "owner@example.com" },
+	apiOrigin: "http://localhost:3001",
+	signOut: async () => {},
 }));
 vi.mock("../../lib/realtime", () => ({
 	useRealtime: () => ({
@@ -24,9 +27,6 @@ vi.mock("../../lib/realtime", () => ({
 	}),
 }));
 vi.mock("../providers", () => ({ useIdentity: () => identity }));
-vi.mock("@clerk/tanstack-react-start", () => ({
-	UserButton: () => <button type="button">Account</button>,
-}));
 const boardId = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
 const taskId = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
 const userId = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";

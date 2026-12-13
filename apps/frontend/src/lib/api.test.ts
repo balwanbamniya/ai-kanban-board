@@ -3,11 +3,7 @@ import { ApiError, createApiClient, validateBoard } from "./api";
 
 afterEach(() => vi.unstubAllGlobals());
 describe("authenticated API client", () => {
-	it("obtains a token for each request, sends JSON and cancellation, and handles 204", async () => {
-		const getToken = vi
-			.fn()
-			.mockResolvedValueOnce("first")
-			.mockResolvedValueOnce("second");
+	it("sends credentials, JSON, and cancellation, and handles 204", async () => {
 		const fetcher = vi
 			.fn()
 			.mockResolvedValueOnce(
@@ -15,7 +11,7 @@ describe("authenticated API client", () => {
 			)
 			.mockResolvedValueOnce(new Response(null, { status: 204 }));
 		vi.stubGlobal("fetch", fetcher);
-		const request = createApiClient(getToken, "http://localhost:3001/api/v1/");
+		const request = createApiClient("/api/v1/");
 		const signal = new AbortController().signal;
 		expect(
 			await request("/boards", {
@@ -25,29 +21,18 @@ describe("authenticated API client", () => {
 		).toEqual({ id: "board" });
 		expect(fetcher).toHaveBeenNthCalledWith(
 			1,
-			"http://localhost:3001/api/v1/boards",
+			"/api/v1/boards",
 			expect.objectContaining({
 				method: "POST",
+				credentials: "include",
 				signal,
 				headers: expect.objectContaining({
-					Authorization: "Bearer first",
 					"Content-Type": "application/json",
 				}),
 			}),
 		);
 		expect(await request("/users/me")).toBeUndefined();
-		expect(getToken).toHaveBeenCalledTimes(2);
-		expect(fetcher.mock.calls[1]?.[1].headers.Authorization).toBe(
-			"Bearer second",
-		);
-	});
-	it("never sends an unauthenticated request", async () => {
-		const fetcher = vi.fn();
-		vi.stubGlobal("fetch", fetcher);
-		await expect(
-			createApiClient(async () => null)("/boards"),
-		).rejects.toMatchObject({ status: 401 });
-		expect(fetcher).not.toHaveBeenCalled();
+		expect(fetcher).toHaveBeenCalledTimes(2);
 	});
 	it("preserves safe problem details and request IDs", async () => {
 		vi.stubGlobal(
@@ -66,9 +51,7 @@ describe("authenticated API client", () => {
 				),
 			),
 		);
-		await expect(
-			createApiClient(async () => "token")("/boards"),
-		).rejects.toMatchObject({
+		await expect(createApiClient()("/boards")).rejects.toMatchObject({
 			message: "Invalid board name",
 			requestId: "request-7",
 			details: ["Name is required"],
@@ -90,9 +73,7 @@ describe("authenticated API client", () => {
 				),
 			),
 		);
-		await expect(
-			createApiClient(async () => "token")("/boards"),
-		).rejects.toMatchObject({
+		await expect(createApiClient()("/boards")).rejects.toMatchObject({
 			message: "Something went wrong. Please try again.",
 			requestId: "r8",
 		});
@@ -101,7 +82,7 @@ describe("authenticated API client", () => {
 		const fetcher = vi.fn().mockRejectedValue(new TypeError("fetch failed"));
 		vi.stubGlobal("fetch", fetcher);
 		await expect(
-			createApiClient(async () => "token")("/boards", {
+			createApiClient()("/boards", {
 				body: { title: "Plan", color: "#bf4f2b" },
 			}),
 		).rejects.toBeInstanceOf(ApiError);
@@ -112,7 +93,7 @@ describe("authenticated API client", () => {
 		controller.abort();
 		vi.stubGlobal("fetch", vi.fn().mockRejectedValue(controller.signal.reason));
 		await expect(
-			createApiClient(async () => "token")("/boards", {
+			createApiClient()("/boards", {
 				signal: controller.signal,
 			}),
 		).rejects.toBe(controller.signal.reason);

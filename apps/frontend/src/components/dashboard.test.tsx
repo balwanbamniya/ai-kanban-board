@@ -6,12 +6,12 @@ import { BoardCard, CreateBoardForm, Dashboard } from "./dashboard";
 const identity = vi.hoisted(() => ({
 	userId: "user-1" as string | null,
 	isLoaded: true,
-	getToken: async () => "token",
+	sessionToken: "token" as string | null,
+	user: { id: "user-1", name: "Alex Example", email: "alex@example.com" },
+	apiOrigin: "http://localhost:3001",
+	signOut: async () => {},
 }));
 vi.mock("./providers", () => ({ useIdentity: () => identity }));
-vi.mock("@clerk/tanstack-react-start", () => ({
-	UserButton: () => <button type="button">Account</button>,
-}));
 const board = {
 	id: "board-1",
 	title: "A real project",

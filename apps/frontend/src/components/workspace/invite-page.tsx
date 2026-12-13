@@ -1,10 +1,10 @@
-import { UserButton } from "@clerk/tanstack-react-start";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { ApiError } from "../../lib/api";
 import { useMe, useWrite } from "../../lib/workspace";
 import { useIdentity } from "../providers";
 import { Brand, Button, ErrorNotice, Loading } from "../ui";
+import { UserMenu } from "../user-menu";
 
 const key = "kanban-pending-invitation";
 export function InvitePage() {
@@ -114,7 +114,7 @@ export function InvitePage() {
 							Accept invitation
 						</Button>
 						{accept.error && <ErrorNotice error={accept.error} />}
-						<UserButton />
+						<UserMenu />
 						<p>
 							Wrong account? Use the account menu to switch, then reopen this
 							invitation.

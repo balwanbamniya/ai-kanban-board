@@ -7,12 +7,12 @@ import { NotFoundPage } from "./not-found-page";
 const identity = vi.hoisted(() => ({
 	userId: null as string | null,
 	isLoaded: true,
-	getToken: async () => null,
+	sessionToken: null as string | null,
+	user: null,
+	apiOrigin: "http://localhost:3001",
+	signOut: async () => {},
 }));
 vi.mock("./providers", () => ({ useIdentity: () => identity }));
-vi.mock("@clerk/tanstack-react-start", () => ({
-	UserButton: () => <button type="button">Account</button>,
-}));
 afterEach(() => {
 	cleanup();
 	identity.userId = null;

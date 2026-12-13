@@ -4,7 +4,7 @@ import {
 	useQuery,
 	useQueryClient,
 } from "@tanstack/react-query";
-import { useEffect } from "react";
+import { useEffect, useMemo } from "react";
 import { useIdentity } from "../components/providers";
 import {
 	ApiError,
@@ -15,8 +15,7 @@ import {
 	createApiClient,
 } from "./api";
 export function useApi() {
-	const { getToken } = useIdentity();
-	return createApiClient(getToken);
+	return useMemo(() => createApiClient(), []);
 }
 export function useMe() {
 	const api = useApi();
