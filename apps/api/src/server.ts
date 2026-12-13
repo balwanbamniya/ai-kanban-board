@@ -41,7 +41,7 @@ export function configureApplication(
 export async function createApplication(): Promise<NestExpressApplication> {
 	const app = await NestFactory.create<NestExpressApplication>(AppModule, {
 		bufferLogs: true,
-		rawBody: true,
+		bodyParser: false,
 	});
 	try {
 		configureApplication(app);

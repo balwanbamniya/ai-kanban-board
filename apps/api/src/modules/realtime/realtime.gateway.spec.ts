@@ -14,6 +14,7 @@ function socket() {
 	const emit = vi.fn();
 	return {
 		data: {
+			authHeaders: {},
 			cursorTimestamps: [],
 			joinedBoards: new Set<string>(),
 			user,
@@ -38,7 +39,7 @@ function setup() {
 		snapshot: vi.fn().mockResolvedValue([]),
 	};
 	const gateway = new RealtimeGateway(
-		{ authenticate: vi.fn() } as never,
+		{ authenticateHeaders: vi.fn().mockResolvedValue(user) } as never,
 		boardAccess as never,
 		presence as never,
 	);

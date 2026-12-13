@@ -1,104 +1,42 @@
+import type { IncomingHttpHeaders } from "node:http";
+import { Inject, Injectable, UnauthorizedException } from "@nestjs/common";
+import { AuthService } from "@thallesp/nestjs-better-auth";
+import { fromNodeHeaders } from "better-auth/node";
 import {
-	ConflictException,
-	Inject,
-	Injectable,
-	ServiceUnavailableException,
-	UnauthorizedException,
-	UnprocessableEntityException,
-} from "@nestjs/common";
-import type { CurrentUser } from "../../users/application/user-sync.service.js";
-import { UserSyncService } from "../../users/application/user-sync.service.js";
-import { UserIdentityConflictError } from "../../users/domain/user.errors.js";
-import {
-	IdentityProviderUnavailableError,
-	InvalidIdentityProfileError,
-	InvalidIdentityTokenError,
-} from "../domain/identity-provider.errors.js";
-import type {
-	IdentityProvider,
-	IdentityWebhookEvent,
-} from "../domain/identity-provider.js";
-import { IDENTITY_PROVIDER } from "../domain/identity-provider.js";
+	type BetterAuthUserLike,
+	type CurrentUser,
+	normalizeBetterAuthUser,
+} from "../../users/domain/current-user.js";
+import type { AppBetterAuth } from "../better-auth.config.js";
 
 @Injectable()
 export class AuthenticationService {
 	constructor(
-		@Inject(IDENTITY_PROVIDER)
-		private readonly identityProvider: IdentityProvider,
-		@Inject(UserSyncService)
-		private readonly users: UserSyncService,
+		@Inject(AuthService)
+		private readonly authService: AuthService<AppBetterAuth>,
 	) {}
 
-	async authenticate(token: string): Promise<CurrentUser> {
-		try {
-			const identity = await this.identityProvider.verifySessionToken(token);
-			const existing = await this.users.findCurrentUser(
-				identity.externalAuthId,
-			);
-			if (existing) {
-				return existing;
-			}
-
-			const profile = await this.identityProvider.getProfile(
-				identity.externalAuthId,
-			);
-			const synchronized = await this.users.synchronize(profile);
-			if (!synchronized) {
-				throw new InvalidIdentityTokenError();
-			}
-			return synchronized;
-		} catch (error) {
-			if (error instanceof UserIdentityConflictError) {
-				throw new ConflictException(
-					"The authenticated identity conflicts with an existing user.",
-				);
-			}
-			if (error instanceof InvalidIdentityTokenError) {
-				throw new UnauthorizedException("Invalid or expired session token.");
-			}
-			if (
-				error instanceof IdentityProviderUnavailableError ||
-				error instanceof InvalidIdentityProfileError
-			) {
-				throw new ServiceUnavailableException(
-					"The identity provider is temporarily unavailable.",
-				);
-			}
-			throw error;
+	async authenticateHeaders(
+		nodeHeaders: IncomingHttpHeaders,
+		bearerToken?: string,
+	): Promise<CurrentUser> {
+		const headers = fromNodeHeaders(nodeHeaders);
+		if (bearerToken && !headers.has("authorization")) {
+			headers.set("authorization", `Bearer ${bearerToken}`);
 		}
+		return this.authenticate(headers);
 	}
 
-	async processWebhook(request: Request): Promise<void> {
-		let event: IdentityWebhookEvent;
-		try {
-			event = await this.identityProvider.verifyWebhook(request);
-		} catch (error) {
-			if (error instanceof InvalidIdentityProfileError) {
-				throw new UnprocessableEntityException(
-					"The identity webhook payload is invalid.",
-				);
-			}
-			throw error;
-		}
+	async authenticate(headersOrToken: Headers | string): Promise<CurrentUser> {
+		const headers =
+			typeof headersOrToken === "string"
+				? new Headers({ authorization: `Bearer ${headersOrToken}` })
+				: headersOrToken;
 
-		try {
-			if (event.kind === "upsert") {
-				await this.users.synchronize(event.profile);
-				return;
-			}
-			if (event.kind === "delete") {
-				await this.users.softDelete(
-					event.externalAuthId,
-					event.providerUpdatedAt,
-				);
-			}
-		} catch (error) {
-			if (error instanceof UserIdentityConflictError) {
-				throw new ConflictException(
-					"The identity conflicts with an existing user.",
-				);
-			}
-			throw error;
+		const session = await this.authService.api.getSession({ headers });
+		if (!session?.user) {
+			throw new UnauthorizedException("Invalid or expired session.");
 		}
+		return normalizeBetterAuthUser(session.user as BetterAuthUserLike);
 	}
 }

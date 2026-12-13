@@ -1,5 +1,5 @@
 import { Inject, Injectable } from "@nestjs/common";
-import type { CurrentUser } from "../users/application/user-sync.service.js";
+import type { CurrentUser } from "../users/domain/current-user.js";
 import { RealtimeRedisService } from "./realtime-redis.service.js";
 
 const PRESENCE_TTL_MS = 45_000;
@@ -66,8 +66,18 @@ export interface PresenceUser {
 	name: string;
 }
 
+interface LocalPresenceEntry {
+	expiresAt: number;
+	user: PresenceUser;
+}
+
 @Injectable()
 export class RedisPresenceService {
+	private readonly localBoards = new Map<
+		string,
+		Map<string, LocalPresenceEntry>
+	>();
+
 	constructor(
 		@Inject(RealtimeRedisService)
 		private readonly redis: RealtimeRedisService,
@@ -78,6 +88,24 @@ export class RedisPresenceService {
 		socketId: string,
 		user: CurrentUser,
 	): Promise<{ becameOnline: boolean; users: PresenceUser[] }> {
+		const profile: PresenceUser = {
+			avatarUrl: user.avatarUrl ?? null,
+			id: user.id,
+			name: user.name,
+		};
+		if (!this.redis.isEnabled) {
+			const now = Date.now();
+			const board = this.pruneLocal(boardId, now);
+			const wasOnline = [...board.values()].some(
+				(entry) => entry.user.id === user.id,
+			);
+			board.set(socketId, { expiresAt: now + PRESENCE_TTL_MS, user: profile });
+			return {
+				becameOnline: !wasOnline,
+				users: this.uniqueLocalUsers(board),
+			};
+		}
+
 		const now = Date.now();
 		const result = await this.redis.command.eval(joinScript, {
 			keys: this.keys(boardId),
@@ -87,11 +115,7 @@ export class RedisPresenceService {
 				String(Math.ceil(PRESENCE_TTL_MS / 1_000) + 5),
 				socketId,
 				user.id,
-				JSON.stringify({
-					avatarUrl: user.avatarUrl ?? null,
-					id: user.id,
-					name: user.name,
-				}),
+				JSON.stringify(profile),
 			],
 		});
 		const values = this.stringArray(result);
@@ -106,6 +130,17 @@ export class RedisPresenceService {
 		socketId: string,
 		userId: string,
 	): Promise<boolean> {
+		if (!this.redis.isEnabled) {
+			const board = this.localBoards.get(boardId);
+			if (!board) return true;
+			board.delete(socketId);
+			const stillOnline = [...board.values()].some(
+				(entry) => entry.user.id === userId,
+			);
+			if (board.size === 0) this.localBoards.delete(boardId);
+			return !stillOnline;
+		}
+
 		const result = await this.redis.command.eval(leaveScript, {
 			keys: this.keys(boardId),
 			arguments: [socketId, userId],
@@ -114,6 +149,14 @@ export class RedisPresenceService {
 	}
 
 	async refresh(boardId: string, socketId: string): Promise<void> {
+		if (!this.redis.isEnabled) {
+			const entry = this.localBoards.get(boardId)?.get(socketId);
+			if (entry) {
+				entry.expiresAt = Date.now() + PRESENCE_TTL_MS;
+			}
+			return;
+		}
+
 		const [expiresKey, profilesKey] = this.keys(boardId);
 		const now = Date.now();
 		await this.redis.command
@@ -132,11 +175,46 @@ export class RedisPresenceService {
 	}
 
 	async snapshot(boardId: string): Promise<PresenceUser[]> {
+		if (!this.redis.isEnabled) {
+			const board = this.pruneLocal(boardId, Date.now());
+			return this.uniqueLocalUsers(board);
+		}
+
 		const result = await this.redis.command.eval(snapshotScript, {
 			keys: this.keys(boardId),
 			arguments: [String(Date.now())],
 		});
 		return this.uniqueUsers(this.stringArray(result));
+	}
+
+	private pruneLocal(
+		boardId: string,
+		now: number,
+	): Map<string, LocalPresenceEntry> {
+		let board = this.localBoards.get(boardId);
+		if (!board) {
+			board = new Map();
+			this.localBoards.set(boardId, board);
+			return board;
+		}
+		for (const [socketId, entry] of board.entries()) {
+			if (entry.expiresAt <= now) {
+				board.delete(socketId);
+			}
+		}
+		return board;
+	}
+
+	private uniqueLocalUsers(
+		board: Map<string, LocalPresenceEntry>,
+	): PresenceUser[] {
+		const users = new Map<string, PresenceUser>();
+		for (const entry of board.values()) {
+			users.set(entry.user.id, entry.user);
+		}
+		return [...users.values()].sort((left, right) =>
+			left.id.localeCompare(right.id),
+		);
 	}
 
 	private keys(boardId: string): [string, string] {

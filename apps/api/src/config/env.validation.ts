@@ -1,5 +1,8 @@
 import { z } from "zod";
 
+const DEV_FALLBACK_AUTH_SECRET =
+	"dev-only-better-auth-secret-change-in-production";
+
 const telemetryEnvironmentSchema = z.object({
 	OTEL_ENABLED: z
 		.enum(["true", "false"])
@@ -32,72 +35,81 @@ const redisUrlSchema = z.url().refine(
 	{ message: "must use the redis or rediss protocol" },
 );
 
-const commaSeparatedListSchema = z.string().transform((value) =>
-	value
-		.split(",")
-		.map((item) => item.trim())
-		.filter(Boolean),
-);
+const optionalTrimmed = (schema: z.ZodType<string>) =>
+	z.preprocess(
+		(value) =>
+			typeof value === "string" && value.trim() === "" ? undefined : value,
+		schema.optional(),
+	);
 
-const environmentSchema = telemetryEnvironmentSchema.extend({
-	NODE_ENV: z
-		.enum(["development", "test", "production"])
-		.default("development"),
-	PORT: z.coerce.number().int().min(1).max(65535).default(3001),
-	API_PREFIX: z
-		.string()
-		.trim()
-		.default("api/v1")
-		.transform((value) => value.replace(/^\/+|\/+$/g, ""))
-		.pipe(
-			z
-				.string()
-				.min(1)
-				.regex(/^[A-Za-z0-9]+(?:[/-][A-Za-z0-9]+)*$/),
-		),
-	CORS_ORIGINS: z
-		.string()
-		.default("http://localhost:3000")
-		.transform((value) =>
-			value
-				.split(",")
-				.map((origin) => origin.trim())
-				.filter(Boolean),
-		)
-		.pipe(z.array(httpOriginSchema).min(1)),
-	DATABASE_URL: postgresUrlSchema,
-	DATABASE_POOL_MAX: z.coerce.number().int().min(1).max(100).default(10),
-	DATABASE_CONNECTION_TIMEOUT_MS: z.coerce
-		.number()
-		.int()
-		.min(100)
-		.max(60_000)
-		.default(5000),
-	REDIS_URL: redisUrlSchema,
-	OPENAI_API_KEY: z.string().trim().min(1).optional(),
-	OPENAI_MODEL: z.string().trim().min(1).optional(),
-	WORKERS_ENABLED: z
-		.enum(["true", "false"])
-		.optional()
-		.transform((v) => (v === undefined ? undefined : v === "true")),
-
-	CLERK_SECRET_KEY: z.string().trim().min(1),
-	CLERK_JWT_KEY: z
-		.string()
-		.trim()
-		.min(1)
-		.transform((value) => value.replaceAll("\\n", "\n")),
-	CLERK_WEBHOOK_SIGNING_SECRET: z.string().trim().min(1),
-	CLERK_AUTHORIZED_PARTIES: commaSeparatedListSchema.pipe(
-		z.array(httpOriginSchema).min(1),
-	),
-	CLERK_AUDIENCE: commaSeparatedListSchema
-		.pipe(z.array(z.string().min(1)))
-		.optional(),
-	LOG_LEVEL: z
-		.enum(["fatal", "error", "warn", "info", "debug", "trace", "silent"])
-		.default("info"),
-});
+const environmentSchema = telemetryEnvironmentSchema
+	.extend({
+		NODE_ENV: z
+			.enum(["development", "test", "production"])
+			.default("development"),
+		PORT: z.coerce.number().int().min(1).max(65535).default(3001),
+		API_PREFIX: z
+			.string()
+			.trim()
+			.default("api/v1")
+			.transform((value) => value.replace(/^\/+|\/+$/g, ""))
+			.pipe(
+				z
+					.string()
+					.min(1)
+					.regex(/^[A-Za-z0-9]+(?:[/-][A-Za-z0-9]+)*$/),
+			),
+		CORS_ORIGINS: z
+			.string()
+			.default("http://localhost:3000")
+			.transform((value) =>
+				value
+					.split(",")
+					.map((origin) => origin.trim())
+					.filter(Boolean),
+			)
+			.pipe(z.array(httpOriginSchema).min(1)),
+		DATABASE_URL: postgresUrlSchema,
+		DATABASE_POOL_MAX: z.coerce.number().int().min(1).max(100).default(10),
+		DATABASE_CONNECTION_TIMEOUT_MS: z.coerce
+			.number()
+			.int()
+			.min(100)
+			.max(60_000)
+			.default(5000),
+		REDIS_URL: optionalTrimmed(redisUrlSchema),
+		BETTER_AUTH_SECRET: optionalTrimmed(z.string().trim().min(32)),
+		BETTER_AUTH_URL: optionalTrimmed(httpOriginSchema),
+		OPENAI_API_KEY: optionalTrimmed(z.string().trim().min(1)),
+		OPENAI_MODEL: optionalTrimmed(z.string().trim().min(1)),
+		WORKERS_ENABLED: z
+			.enum(["true", "false"])
+			.optional()
+			.transform((v) => (v === undefined ? undefined : v === "true")),
+		WORKER_POLL_INTERVAL_MS: z.coerce
+			.number()
+			.int()
+			.min(100)
+			.max(300_000)
+			.default(15_000),
+		LOG_LEVEL: z
+			.enum(["fatal", "error", "warn", "info", "debug", "trace", "silent"])
+			.default("info"),
+	})
+	.superRefine((data, ctx) => {
+		if (data.NODE_ENV === "production" && !data.BETTER_AUTH_SECRET) {
+			ctx.addIssue({
+				code: "custom",
+				path: ["BETTER_AUTH_SECRET"],
+				message: "BETTER_AUTH_SECRET (min 32 chars) is required in production",
+			});
+		}
+	})
+	.transform((data) => ({
+		...data,
+		BETTER_AUTH_SECRET: data.BETTER_AUTH_SECRET ?? DEV_FALLBACK_AUTH_SECRET,
+		BETTER_AUTH_URL: data.BETTER_AUTH_URL ?? `http://localhost:${data.PORT}`,
+	}));
 
 export type Environment = z.output<typeof environmentSchema>;
 export type TelemetryEnvironment = z.output<typeof telemetryEnvironmentSchema>;

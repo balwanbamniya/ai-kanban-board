@@ -125,7 +125,7 @@ function createService(prisma: PrismaClient): AiRunsService {
 async function createFixture(prisma: PrismaClient) {
 	const user = await prisma.user.create({
 		data: {
-			externalAuthId: `ai_integration_${randomUUID()}`,
+			email: `ai_integration_${randomUUID()}@example.test`,
 			name: "AI Integration User",
 		},
 	});

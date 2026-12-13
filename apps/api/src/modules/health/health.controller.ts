@@ -5,11 +5,11 @@ import {
 	ApiServiceUnavailableResponse,
 	ApiTags,
 } from "@nestjs/swagger";
-import { Public } from "../identity/presentation/public.decorator.js";
+import { AllowAnonymous } from "@thallesp/nestjs-better-auth";
 import { HealthService } from "./health.service.js";
 
 @ApiTags("health")
-@Public()
+@AllowAnonymous()
 @Controller("health")
 export class HealthController {
 	constructor(

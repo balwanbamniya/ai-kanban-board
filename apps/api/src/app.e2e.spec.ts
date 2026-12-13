@@ -4,17 +4,36 @@ import "reflect-metadata";
 import request from "supertest";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
+const currentUser = {
+	email: "owner@example.com",
+	id: "00000000-0000-4000-8000-000000000001",
+	name: "Board Owner",
+	platformRole: "USER",
+};
+const getSession = vi
+	.fn()
+	.mockImplementation(({ headers }: { headers: Headers }) => {
+		const auth = headers.get("authorization");
+		if (auth === "Bearer session-token") {
+			return Promise.resolve({
+				session: { id: "session-1", userId: currentUser.id },
+				user: currentUser,
+			});
+		}
+		return Promise.resolve(null);
+	});
+
+vi.mock("./modules/identity/better-auth.config.js", () => ({
+	createBetterAuth: () => ({
+		api: { getSession },
+		options: { basePath: "/api/auth" },
+		handler: vi.fn(),
+	}),
+}));
+
 describe("service foundation", () => {
 	let app: NestExpressApplication;
 	const queryDatabase = vi.fn().mockResolvedValue([{ ready: 1 }]);
-	const currentUser = {
-		email: "owner@example.com",
-		id: "00000000-0000-4000-8000-000000000001",
-		name: "Board Owner",
-		platformRole: "USER",
-	};
-	const authenticate = vi.fn().mockResolvedValue(currentUser);
-	const processWebhook = vi.fn().mockResolvedValue(undefined);
 	const findUserByEmail = vi.fn().mockResolvedValue({
 		avatarUrl: null,
 		email: currentUser.email,
@@ -40,10 +59,6 @@ describe("service foundation", () => {
 	beforeAll(async () => {
 		vi.stubEnv("WORKERS_ENABLED", "false");
 		vi.stubEnv("API_PREFIX", "api/v1");
-		vi.stubEnv("CLERK_AUTHORIZED_PARTIES", "http://localhost:3000");
-		vi.stubEnv("CLERK_JWT_KEY", "test-public-key");
-		vi.stubEnv("CLERK_SECRET_KEY", "sk_test_example");
-		vi.stubEnv("CLERK_WEBHOOK_SIGNING_SECRET", "whsec_example");
 		vi.stubEnv("CORS_ORIGINS", "http://localhost:3000");
 		vi.stubEnv(
 			"DATABASE_URL",
@@ -54,16 +69,12 @@ describe("service foundation", () => {
 		vi.stubEnv("OTEL_ENABLED", "false");
 		vi.stubEnv("OTEL_SERVICE_NAME", "ai-kanban-api");
 		vi.stubEnv("PORT", "3001");
-		vi.stubEnv("REDIS_URL", "redis://localhost:6379");
 
 		const { RealtimeRedisService } = await import(
 			"./modules/realtime/realtime-redis.service.js"
 		);
 		const { AppModule } = await import("./app.module.js");
 		const { PrismaService } = await import("./database/prisma.service.js");
-		const { AuthenticationService } = await import(
-			"./modules/identity/application/authentication.service.js"
-		);
 		const { BoardAccessService } = await import(
 			"./modules/access-control/application/board-access.service.js"
 		);
@@ -78,14 +89,15 @@ describe("service foundation", () => {
 			imports: [AppModule],
 		})
 			.overrideProvider(RealtimeRedisService)
-			.useValue({ command: { ping: vi.fn().mockResolvedValue("PONG") } })
+			.useValue({
+				isEnabled: false,
+				command: { ping: vi.fn().mockResolvedValue("PONG") },
+			})
 			.overrideProvider(PrismaService)
 			.useValue({
 				$queryRaw: queryDatabase,
 				user: { findFirst: findUserByEmail },
 			})
-			.overrideProvider(AuthenticationService)
-			.useValue({ authenticate, processWebhook })
 			.overrideProvider(BoardAccessService)
 			.useValue({
 				assertPermissions: vi.fn().mockResolvedValue({
@@ -122,7 +134,7 @@ describe("service foundation", () => {
 
 		app = moduleRef.createNestApplication<NestExpressApplication>({
 			bufferLogs: true,
-			rawBody: true,
+			bodyParser: false,
 		});
 		configureApplication(app);
 		await app.init();
@@ -223,7 +235,7 @@ describe("service foundation", () => {
 			.set("authorization", "Bearer session-token")
 			.expect(200)
 			.expect(currentUser);
-		expect(authenticate).toHaveBeenCalledWith("session-token");
+		expect(getSession).toHaveBeenCalled();
 	});
 
 	it("validates and normalizes board requests", async () => {
@@ -287,13 +299,6 @@ describe("service foundation", () => {
 		);
 	});
 
-	it("accepts the public Clerk webhook route without a user session", async () => {
-		await request(app.getHttpServer())
-			.post("/api/v1/webhooks/clerk")
-			.send({ type: "session.created" })
-			.expect(204);
-		expect(processWebhook).toHaveBeenCalledOnce();
-	});
 	it("returns correlated problem details and validation messages", async () => {
 		await request(app.getHttpServer())
 			.post("/api/v1/boards")
@@ -326,6 +331,7 @@ describe("service foundation", () => {
 			.get("/health")
 			.set("origin", "http://localhost:3000")
 			.expect("access-control-allow-origin", "http://localhost:3000")
+			.expect("access-control-allow-credentials", "true")
 			.expect("access-control-expose-headers", "x-request-id");
 		await request(app.getHttpServer())
 			.get("/health")
@@ -333,18 +339,6 @@ describe("service foundation", () => {
 			.expect(({ headers }) => {
 				expect(headers["access-control-allow-origin"]).toBeUndefined();
 			});
-	});
-	it("preserves exact JSON bytes for webhook verification", async () => {
-		const body = '{ "type" : "session.created" }';
-		await request(app.getHttpServer())
-			.post("/api/v1/webhooks/clerk")
-			.set("content-type", "application/json")
-			.send(body)
-			.expect(204);
-		const args = processWebhook.mock.calls.at(-1);
-		if (!(args?.[0] instanceof Request))
-			throw new Error("Webhook request missing");
-		expect(await args[0].text()).toBe(body);
 	});
 	it("validates AI application bodies before accessing the service", async () => {
 		await request(app.getHttpServer())

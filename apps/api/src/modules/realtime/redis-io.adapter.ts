@@ -21,11 +21,15 @@ export class RedisIoAdapter extends IoAdapter {
 		const server = super.createIOServer(port, {
 			...options,
 			cors: {
-				credentials: false,
+				credentials: true,
 				origin: this.config.corsOrigins,
 			},
 		} as ServerOptions) as Server;
-		server.adapter(createAdapter(this.redis.publisher, this.redis.subscriber));
+		if (this.redis.isEnabled) {
+			server.adapter(
+				createAdapter(this.redis.publisher, this.redis.subscriber),
+			);
+		}
 		return server;
 	}
 }

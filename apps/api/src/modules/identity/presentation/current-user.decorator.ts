@@ -4,18 +4,26 @@ import {
 	InternalServerErrorException,
 } from "@nestjs/common";
 import type { Request } from "express";
-import type { CurrentUser as CurrentUserModel } from "../../users/application/user-sync.service.js";
+import {
+	type BetterAuthUserLike,
+	type CurrentUser as CurrentUserModel,
+	normalizeBetterAuthUser,
+} from "../../users/domain/current-user.js";
 
-export type AuthenticatedRequest = Request & { user: CurrentUserModel };
+export type AuthenticatedRequest = Request & {
+	session?: { user?: BetterAuthUserLike } | null;
+	user?: BetterAuthUserLike | CurrentUserModel | null;
+};
 
 export const CurrentUser = createParamDecorator(
 	(_data: unknown, context: ExecutionContext): CurrentUserModel => {
-		const user = context.switchToHttp().getRequest<AuthenticatedRequest>().user;
-		if (!user) {
+		const request = context.switchToHttp().getRequest<AuthenticatedRequest>();
+		const rawUser = request.user ?? request.session?.user;
+		if (!rawUser) {
 			throw new InternalServerErrorException(
 				"Authenticated user context is unavailable.",
 			);
 		}
-		return user;
+		return normalizeBetterAuthUser(rawUser);
 	},
 );

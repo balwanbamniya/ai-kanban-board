@@ -19,9 +19,21 @@ export class AiProviderError extends Error {
 }
 @Injectable()
 export class OpenAiProvider {
+	private client?: OpenAI;
+
 	constructor(
 		@Inject(AppConfigService) private readonly config: AppConfigService,
 	) {}
+
+	private getClient(apiKey: string): OpenAI {
+		this.client ??= new OpenAI({
+			apiKey,
+			maxRetries: 0,
+			timeout: 45000,
+		});
+		return this.client;
+	}
+
 	async execute(kind: string, input: unknown, snapshot: unknown) {
 		const model = this.config.openaiModel;
 		if (!this.config.openaiApiKey || !model)
@@ -33,11 +45,7 @@ export class OpenAiProvider {
 			input,
 		);
 		if (!parsed.success) throw new AiProviderError("INVALID_INPUT", false);
-		const client = new OpenAI({
-			apiKey: this.config.openaiApiKey,
-			maxRetries: 0,
-			timeout: 45000,
-		});
+		const client = this.getClient(this.config.openaiApiKey);
 		try {
 			const response = await client.responses.parse({
 				model,

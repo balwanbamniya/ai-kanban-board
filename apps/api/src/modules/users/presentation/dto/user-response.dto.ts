@@ -1,7 +1,7 @@
 import { ApiProperty, ApiPropertyOptional } from "@nestjs/swagger";
 import { PlatformRole } from "../../../../generated/prisma/enums.js";
-import type { CurrentUser } from "../../application/user-sync.service.js";
 import type { UserSummary } from "../../application/users.service.js";
+import type { CurrentUser } from "../../domain/current-user.js";
 
 export class UserSummaryDto implements UserSummary {
 	@ApiPropertyOptional()

@@ -28,7 +28,7 @@ import { CurrentBoardAccess } from "../../access-control/presentation/current-bo
 import type { BoardResponse } from "../../boards/application/boards.service.js";
 import { BoardResponseDto } from "../../boards/presentation/dto/board-response.dto.js";
 import { CurrentUser } from "../../identity/presentation/current-user.decorator.js";
-import type { CurrentUser as CurrentUserModel } from "../../users/application/user-sync.service.js";
+import type { CurrentUser as CurrentUserModel } from "../../users/domain/current-user.js";
 import {
 	BoardMembersService,
 	type InvitationResponse,

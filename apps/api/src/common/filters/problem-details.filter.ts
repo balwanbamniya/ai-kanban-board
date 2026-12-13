@@ -53,8 +53,17 @@ export class ProblemDetailsFilter implements ExceptionFilter {
 							? "Request body exceeds the 1 MB limit."
 							: "Request failed."));
 		const requestId = this.context.requestId ?? req.id;
-		if (status >= 500)
-			this.logger.error({ message: "HTTP request failed", status, requestId });
+		if (status >= 500) {
+			this.logger.error(
+				{
+					message: "HTTP request failed",
+					status,
+					requestId,
+					reason: error instanceof Error ? error.message : String(error),
+				},
+				error instanceof Error ? error.stack : undefined,
+			);
+		}
 		res
 			.status(status)
 			.type("application/problem+json")

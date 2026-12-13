@@ -28,25 +28,21 @@ const prisma = new PrismaClient({
 const users = {
 	owner: {
 		id: "00000000-0000-4000-8000-000000000001",
-		externalAuthId: "seed_owner",
 		email: "owner@example.test",
 		name: "Olivia Owner",
 	},
 	admin: {
 		id: "00000000-0000-4000-8000-000000000002",
-		externalAuthId: "seed_admin",
 		email: "admin@example.test",
 		name: "Avery Admin",
 	},
 	member: {
 		id: "00000000-0000-4000-8000-000000000003",
-		externalAuthId: "seed_member",
 		email: "member@example.test",
 		name: "Morgan Member",
 	},
 	viewer: {
 		id: "00000000-0000-4000-8000-000000000004",
-		externalAuthId: "seed_viewer",
 		email: "viewer@example.test",
 		name: "Val Viewer",
 	},

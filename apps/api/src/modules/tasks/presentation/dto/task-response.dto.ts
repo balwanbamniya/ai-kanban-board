@@ -6,8 +6,8 @@ export class TaskAssigneeResponseDto {
 	@ApiPropertyOptional()
 	avatarUrl!: string | null;
 
-	@ApiPropertyOptional()
-	email!: string | null;
+	@ApiProperty()
+	email!: string;
 
 	@ApiProperty({ format: "uuid" })
 	id!: string;

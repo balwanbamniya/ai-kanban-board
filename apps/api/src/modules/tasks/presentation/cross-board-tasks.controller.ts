@@ -6,7 +6,7 @@ import {
 	ApiTags,
 } from "@nestjs/swagger";
 import { CurrentUser } from "../../identity/presentation/current-user.decorator.js";
-import type { CurrentUser as User } from "../../users/application/user-sync.service.js";
+import type { CurrentUser as User } from "../../users/domain/current-user.js";
 import { TasksService } from "../application/tasks.service.js";
 import { ListTasksQueryDto } from "./dto/list-tasks-query.dto.js";
 import { ListTasksResponseDto } from "./dto/task-response.dto.js";

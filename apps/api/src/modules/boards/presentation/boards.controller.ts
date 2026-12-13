@@ -22,7 +22,7 @@ import { BoardPermission } from "../../access-control/domain/board-permission.en
 import { CheckBoardPermissions } from "../../access-control/presentation/check-board-permissions.decorator.js";
 import { CurrentBoardAccess } from "../../access-control/presentation/current-board-access.decorator.js";
 import { CurrentUser } from "../../identity/presentation/current-user.decorator.js";
-import type { CurrentUser as CurrentUserModel } from "../../users/application/user-sync.service.js";
+import type { CurrentUser as CurrentUserModel } from "../../users/domain/current-user.js";
 import {
 	type BoardDetailResponse,
 	type BoardResponse,

@@ -20,7 +20,6 @@ import { RealtimeGateway } from "../realtime/realtime.gateway.js";
 
 type Claim = { id: string; attempts: number; leaseToken: string };
 const MAX_ATTEMPTS = 3;
-const POLL_INTERVAL_MS = 1000;
 const MAX_BACKOFF_MS = 60_000;
 @Injectable()
 export class BackgroundWorker
@@ -45,9 +44,22 @@ export class BackgroundWorker
 			this.schedule("outbox");
 		}
 	}
-	private schedule(kind: "ai" | "outbox"): void {
+	nudge(kind: "ai" | "outbox"): void {
+		if (this.stopped || !this.config.workersEnabled) return;
+		if (this.timers[kind]) {
+			clearTimeout(this.timers[kind]);
+			delete this.timers[kind];
+		}
+		this.schedule(kind, 0);
+	}
+	private schedule(kind: "ai" | "outbox", delayMs?: number): void {
 		if (this.stopped) return;
+		const baseInterval = this.config.workerPollIntervalMs;
+		const delay =
+			delayMs ??
+			Math.min(baseInterval * 2 ** this.failures[kind], MAX_BACKOFF_MS);
 		this.timers[kind] = setTimeout(() => {
+			delete this.timers[kind];
 			const work: Promise<void> = (
 				kind === "ai" ? this.processAi() : this.processOutbox()
 			)
@@ -69,7 +81,7 @@ export class BackgroundWorker
 					this.schedule(kind);
 				});
 			this.active.add(work);
-		}, Math.min(POLL_INTERVAL_MS * 2 ** this.failures[kind], MAX_BACKOFF_MS));
+		}, delay);
 		this.timers[kind]?.unref();
 	}
 	async onModuleDestroy(): Promise<void> {
@@ -126,13 +138,15 @@ export class BackgroundWorker
 					lastError: null,
 				},
 			});
-		} catch {
+		} catch (error) {
 			const failed = claim.attempts >= MAX_ATTEMPTS || !event.boardId;
+			const reason =
+				error instanceof Error ? error.message : "Event delivery failed";
 			await this.prisma.outboxEvent.updateMany({
 				where: { id: claim.id, leaseToken: claim.leaseToken },
 				data: {
 					status: failed ? "FAILED" : "PENDING",
-					lastError: "Event delivery failed",
+					lastError: reason.slice(0, 500),
 					leaseToken: null,
 					leaseExpiresAt: null,
 					nextAttemptAt: new Date(Date.now() + 1000 * 2 ** claim.attempts),
@@ -143,6 +157,7 @@ export class BackgroundWorker
 				eventId: claim.id,
 				attempts: claim.attempts,
 				exhausted: failed,
+				reason,
 				queueAgeMs: Date.now() - event.occurredAt.getTime(),
 			});
 		}
@@ -232,9 +247,11 @@ export class BackgroundWorker
 						errorMessage: null,
 					},
 				});
-				if (update.count)
+				if (update.count) {
 					await this.recordCompletion(tx, run, "ai.run.succeeded");
+				}
 			});
+			this.nudge("outbox");
 		} catch (error) {
 			const retryable =
 				error instanceof AiProviderError

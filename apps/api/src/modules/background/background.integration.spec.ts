@@ -57,7 +57,10 @@ describe("durable workers and suggestion application", () => {
 	});
 	async function fixture() {
 		const user = await db.user.create({
-			data: { externalAuthId: randomUUID(), name: "Worker Test" },
+			data: {
+				email: `worker_${randomUUID()}@example.test`,
+				name: "Worker Test",
+			},
 		});
 		const board = await db.board.create({
 			data: {
@@ -332,7 +335,10 @@ describe("durable workers and suggestion application", () => {
 		const f = await fixture();
 		await worker().instance.processAi();
 		const member = await db.user.create({
-			data: { externalAuthId: randomUUID(), name: "Former editor" },
+			data: {
+				email: `former_${randomUUID()}@example.test`,
+				name: "Former editor",
+			},
 		});
 		try {
 			await db.boardMember.create({

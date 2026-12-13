@@ -1,21 +1,30 @@
 import { Module } from "@nestjs/common";
-import { APP_GUARD } from "@nestjs/core";
+import { AuthModule } from "@thallesp/nestjs-better-auth";
+import { AppConfigService } from "../../config/app-config.service.js";
+import { ConfigModule } from "../../config/config.module.js";
+import { DatabaseModule } from "../../database/database.module.js";
+import { PrismaService } from "../../database/prisma.service.js";
 import { UsersModule } from "../users/users.module.js";
 import { AuthenticationService } from "./application/authentication.service.js";
-import { IDENTITY_PROVIDER } from "./domain/identity-provider.js";
-import { ClerkIdentityProvider } from "./infrastructure/clerk-identity.provider.js";
-import { AuthGuard } from "./presentation/auth.guard.js";
-import { ClerkWebhookController } from "./presentation/clerk-webhook.controller.js";
+import { createBetterAuth } from "./better-auth.config.js";
 
 @Module({
-	imports: [UsersModule],
-	controllers: [ClerkWebhookController],
-	providers: [
-		ClerkIdentityProvider,
-		{ provide: IDENTITY_PROVIDER, useExisting: ClerkIdentityProvider },
-		AuthenticationService,
-		{ provide: APP_GUARD, useClass: AuthGuard },
+	imports: [
+		UsersModule,
+		AuthModule.forRootAsync({
+			imports: [ConfigModule, DatabaseModule],
+			inject: [PrismaService, AppConfigService],
+			useFactory: (prisma: PrismaService, config: AppConfigService) => ({
+				auth: createBetterAuth(prisma, config),
+				disableTrustedOriginsCors: true,
+				bodyParser: {
+					json: { limit: "1mb" },
+					urlencoded: { extended: false, limit: "1mb" },
+				},
+			}),
+		}),
 	],
+	providers: [AuthenticationService],
 	exports: [AuthenticationService],
 })
 export class IdentityModule {}

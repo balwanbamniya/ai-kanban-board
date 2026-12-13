@@ -1,5 +1,5 @@
+import type { IncomingHttpHeaders } from "node:http";
 import {
-	BadRequestException,
 	HttpException,
 	Inject,
 	Logger,
@@ -15,12 +15,13 @@ import {
 	WebSocketGateway,
 	WebSocketServer,
 } from "@nestjs/websockets";
+import { AllowAnonymous } from "@thallesp/nestjs-better-auth";
 import type { Server, Socket } from "socket.io";
 import { z } from "zod";
 import { BoardAccessService } from "../access-control/application/board-access.service.js";
 import { BoardPermission } from "../access-control/domain/board-permission.enum.js";
 import { AuthenticationService } from "../identity/application/authentication.service.js";
-import type { CurrentUser } from "../users/application/user-sync.service.js";
+import type { CurrentUser } from "../users/domain/current-user.js";
 import {
 	type PresenceUser,
 	RedisPresenceService,
@@ -38,7 +39,8 @@ const CURSOR_LIMIT_PER_SECOND = 20;
 const PRESENCE_REFRESH_MS = 20_000;
 
 type RealtimeSocketData = {
-	token: string;
+	authHeaders: IncomingHttpHeaders;
+	token?: string;
 	cursorTimestamps: number[];
 	joinedBoards: Set<string>;
 	user: CurrentUser;
@@ -54,6 +56,7 @@ type RealtimeSocket = Socket<
 type ErrorAck = { error: { code: string }; ok: false };
 type SuccessAck<T extends object = object> = T & { ok: true };
 
+@AllowAnonymous()
 @WebSocketGateway({ namespace: "/realtime" })
 export class RealtimeGateway
 	implements
@@ -201,9 +204,6 @@ export class RealtimeGateway
 			return this.error("rate_limited");
 		}
 		try {
-			await this.boardAccess.assertPermissions(socket.data.user.id, boardId, [
-				BoardPermission.BOARD_READ,
-			]);
 			await this.presence.refresh(boardId, socket.id);
 			socket.to(this.room(boardId)).emit("cursor:updated", {
 				userId: socket.data.user.id,
@@ -222,24 +222,31 @@ export class RealtimeGateway
 		payload: unknown,
 	): Promise<void> {
 		const sockets = await this.server.in(this.room(boardId)).fetchSockets();
-		for (const socket of sockets) {
-			try {
-				await this.authentication.authenticate(socket.data.token);
-				await this.boardAccess.assertPermissions(socket.data.user.id, boardId, [
-					BoardPermission.BOARD_READ,
-				]);
-			} catch (error) {
-				if (
-					error instanceof HttpException &&
-					[401, 403, 404].includes(error.getStatus())
-				) {
-					await socket.leave(this.room(boardId));
-					continue;
+		await Promise.all(
+			sockets.map(async (socket) => {
+				try {
+					await this.authentication.authenticateHeaders(
+						socket.data.authHeaders,
+						socket.data.token,
+					);
+					await this.boardAccess.assertPermissions(
+						socket.data.user.id,
+						boardId,
+						[BoardPermission.BOARD_READ],
+					);
+				} catch (error) {
+					if (
+						error instanceof HttpException &&
+						[401, 403, 404].includes(error.getStatus())
+					) {
+						await socket.leave(this.room(boardId));
+						return;
+					}
+					throw error;
 				}
-				throw error;
-			}
-			socket.emit(eventName, payload);
-		}
+				socket.emit(eventName, payload);
+			}),
+		);
 	}
 
 	onModuleDestroy(): void {
@@ -247,9 +254,21 @@ export class RealtimeGateway
 	}
 
 	private async authenticateSocket(socket: RealtimeSocket): Promise<void> {
-		const token = this.extractToken(socket);
-		const user = await this.authentication.authenticate(token);
+		const token = this.extractOptionalToken(socket);
+		const authHeaders: IncomingHttpHeaders = {
+			...(socket.handshake.headers.cookie
+				? { cookie: socket.handshake.headers.cookie }
+				: {}),
+			...(socket.handshake.headers.authorization
+				? { authorization: socket.handshake.headers.authorization }
+				: {}),
+		};
+		const user = await this.authentication.authenticateHeaders(
+			authHeaders,
+			token,
+		);
 		socket.data = {
+			authHeaders,
 			token,
 			cursorTimestamps: [],
 			joinedBoards: new Set(),
@@ -269,7 +288,7 @@ export class RealtimeGateway
 		return true;
 	}
 
-	private extractToken(socket: RealtimeSocket): string {
+	private extractOptionalToken(socket: RealtimeSocket): string | undefined {
 		const authToken: unknown = socket.handshake.auth?.token;
 		if (
 			typeof authToken === "string" &&
@@ -278,15 +297,7 @@ export class RealtimeGateway
 		) {
 			return authToken;
 		}
-		const authorization = socket.handshake.headers.authorization;
-		const match =
-			typeof authorization === "string"
-				? /^Bearer ([^\s]+)$/.exec(authorization)
-				: null;
-		if (!match?.[1]) {
-			throw new BadRequestException("A valid bearer token is required.");
-		}
-		return match[1];
+		return undefined;
 	}
 
 	private async refreshLocalPresence(): Promise<void> {
@@ -296,7 +307,10 @@ export class RealtimeGateway
 				operations.push(
 					(async () => {
 						try {
-							await this.authentication.authenticate(socket.data.token);
+							await this.authentication.authenticateHeaders(
+								socket.data.authHeaders,
+								socket.data.token,
+							);
 							await this.boardAccess.assertPermissions(
 								socket.data.user.id,
 								boardId,

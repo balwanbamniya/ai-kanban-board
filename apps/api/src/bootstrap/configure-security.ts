@@ -12,13 +12,11 @@ export function configureSecurity(app: NestExpressApplication): void {
 			contentSecurityPolicy: config.swaggerEnabled ? false : undefined,
 		}),
 	);
-	app.useBodyParser("json", { limit: "1mb" });
-	app.useBodyParser("urlencoded", { extended: false, limit: "1mb" });
 	app.enableCors({
 		origin: config.corsOrigins,
 		methods: ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE"],
 		allowedHeaders: ["authorization", "content-type", "x-request-id"],
 		exposedHeaders: ["x-request-id"],
-		credentials: false,
+		credentials: true,
 	});
 }

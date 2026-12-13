@@ -19,10 +19,11 @@ export class HealthService {
 
 	async readiness(): Promise<{ status: "ok" }> {
 		try {
-			await Promise.all([
-				this.prisma.$queryRaw`SELECT 1`,
-				this.redis.command.ping(),
-			]);
+			const checks: Array<Promise<unknown>> = [this.prisma.$queryRaw`SELECT 1`];
+			if (this.redis.isEnabled) {
+				checks.push(this.redis.command.ping());
+			}
+			await Promise.all(checks);
 			return { status: "ok" };
 		} catch {
 			throw new ServiceUnavailableException({ status: "error" });

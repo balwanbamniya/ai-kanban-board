@@ -10,7 +10,9 @@ import { AppConfigService } from "../../config/app-config.service.js";
 function createRedisClient(url: string) {
 	return createClient({
 		url,
-		socket: { reconnectStrategy: false },
+		socket: {
+			reconnectStrategy: (retries) => Math.min(retries * 200, 5_000),
+		},
 	});
 }
 
@@ -28,6 +30,10 @@ export class RealtimeRedisService implements OnApplicationShutdown {
 		@Inject(AppConfigService) private readonly config: AppConfigService,
 	) {}
 
+	get isEnabled(): boolean {
+		return Boolean(this.config.redisUrl);
+	}
+
 	get command(): RedisClient {
 		return this.connectedClient(this.commandClient);
 	}
@@ -41,6 +47,12 @@ export class RealtimeRedisService implements OnApplicationShutdown {
 	}
 
 	connect(): Promise<void> {
+		if (!this.isEnabled) {
+			this.logger.log(
+				"REDIS_URL is not configured; using in-memory realtime adapter and presence.",
+			);
+			return Promise.resolve();
+		}
 		this.connectPromise ??= this.connectClients();
 		return this.connectPromise;
 	}
@@ -56,9 +68,9 @@ export class RealtimeRedisService implements OnApplicationShutdown {
 	}
 
 	private async connectClients(): Promise<void> {
-		const clients = Array.from({ length: 3 }, () =>
-			createRedisClient(this.config.redisUrl),
-		);
+		const url = this.config.redisUrl;
+		if (!url) return;
+		const clients = Array.from({ length: 3 }, () => createRedisClient(url));
 		for (const client of clients) {
 			client.on("error", (error) => {
 				this.logger.error(

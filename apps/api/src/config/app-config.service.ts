@@ -16,6 +16,9 @@ export class AppConfigService {
 			this.environment !== "test"
 		);
 	}
+	get workerPollIntervalMs(): number {
+		return this.config.getOrThrow("WORKER_POLL_INTERVAL_MS");
+	}
 	get apiPrefix(): string {
 		return this.config.getOrThrow("API_PREFIX");
 	}
@@ -32,24 +35,12 @@ export class AppConfigService {
 		return this.config.getOrThrow("DATABASE_POOL_MAX");
 	}
 
-	get clerkAudience(): string[] {
-		return this.config.get("CLERK_AUDIENCE", { infer: true }) ?? [];
+	get betterAuthSecret(): string {
+		return this.config.getOrThrow("BETTER_AUTH_SECRET");
 	}
 
-	get clerkAuthorizedParties(): string[] {
-		return this.config.getOrThrow("CLERK_AUTHORIZED_PARTIES");
-	}
-
-	get clerkJwtKey(): string {
-		return this.config.getOrThrow("CLERK_JWT_KEY");
-	}
-
-	get clerkSecretKey(): string {
-		return this.config.getOrThrow("CLERK_SECRET_KEY");
-	}
-
-	get clerkWebhookSigningSecret(): string {
-		return this.config.getOrThrow("CLERK_WEBHOOK_SIGNING_SECRET");
+	get betterAuthUrl(): string {
+		return this.config.getOrThrow("BETTER_AUTH_URL");
 	}
 
 	get databaseUrl(): string {
@@ -72,8 +63,8 @@ export class AppConfigService {
 		return this.config.getOrThrow("PORT");
 	}
 
-	get redisUrl(): string {
-		return this.config.getOrThrow("REDIS_URL");
+	get redisUrl(): string | undefined {
+		return this.config.get("REDIS_URL", { infer: true });
 	}
 
 	get swaggerEnabled(): boolean {
