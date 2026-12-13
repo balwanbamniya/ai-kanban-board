@@ -1,0 +1,27 @@
+# syntax=docker/dockerfile:1
+FROM node:24-slim
+
+WORKDIR /app
+
+# Prisma requires OpenSSL on Debian slim images
+RUN apt-get update -y && apt-get install -y --no-install-recommends openssl ca-certificates \
+  && rm -rf /var/lib/apt/lists/*
+
+RUN corepack enable
+
+COPY package.json pnpm-lock.yaml pnpm-workspace.yaml turbo.json ./
+COPY packages ./packages
+COPY apps/api/package.json ./apps/api/package.json
+COPY apps/frontend/package.json ./apps/frontend/package.json
+
+RUN pnpm install --frozen-lockfile --prod=false
+
+COPY apps/api ./apps/api
+
+RUN pnpm --filter @repo/api generate && pnpm --filter @repo/api build
+
+ENV NODE_ENV=production
+ENV PORT=8080
+EXPOSE 8080
+
+CMD ["sh", "-c", "pnpm --filter @repo/api db:migrate:deploy && pnpm --filter @repo/api start:prod"]

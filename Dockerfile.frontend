@@ -1,0 +1,29 @@
+# syntax=docker/dockerfile:1
+FROM node:24-slim
+
+WORKDIR /app
+
+RUN corepack enable
+
+COPY package.json pnpm-lock.yaml pnpm-workspace.yaml turbo.json ./
+COPY packages ./packages
+COPY apps/api/package.json ./apps/api/package.json
+COPY apps/frontend/package.json ./apps/frontend/package.json
+
+RUN pnpm install --frozen-lockfile --prod=false
+
+COPY apps/frontend ./apps/frontend
+
+ARG VITE_API_BASE_URL
+ARG VITE_CLERK_PUBLISHABLE_KEY
+ENV VITE_API_BASE_URL=${VITE_API_BASE_URL}
+ENV VITE_CLERK_PUBLISHABLE_KEY=${VITE_CLERK_PUBLISHABLE_KEY}
+
+RUN pnpm --filter @repo/frontend build
+
+ENV NODE_ENV=production
+ENV HOST=0.0.0.0
+ENV PORT=8080
+EXPOSE 8080
+
+CMD ["pnpm", "--filter", "@repo/frontend", "start"]

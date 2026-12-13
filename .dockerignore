@@ -1,0 +1,16 @@
+node_modules
+**/node_modules
+.git
+.github
+dist
+**/dist
+.output
+**/.output
+.turbo
+**/.turbo
+.env
+**/.env
+*.log
+infra
+render.yaml
+README.md
