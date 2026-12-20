@@ -4,7 +4,7 @@
 @import "@fontsource/dm-sans/latin-700.css";
 @import "@fontsource/dm-serif-display/latin-400.css";
 @import "@fontsource/dm-serif-display/latin-400-italic.css";
-@import "tailwindcss";
+@import "tailwindcss" source("./");
 
 @theme {
 	--color-canvas: #f7f4ed;

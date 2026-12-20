@@ -1,7 +1,6 @@
 import type { NestExpressApplication } from "@nestjs/platform-express";
 import "reflect-metadata";
 import { randomUUID } from "node:crypto";
-import { UnauthorizedException } from "@nestjs/common";
 import { Test } from "@nestjs/testing";
 import { io } from "socket.io-client";
 import request from "supertest";
@@ -10,7 +9,6 @@ import { AppConfigService } from "./config/app-config.service.js";
 import { PrismaService } from "./database/prisma.service.js";
 import { createPrismaAdapter } from "./database/prisma-client.js";
 import { PrismaClient } from "./generated/prisma/client.js";
-import { AuthenticationService } from "./modules/identity/application/authentication.service.js";
 import { RealtimeRedisService } from "./modules/realtime/realtime-redis.service.js";
 import { RedisIoAdapter } from "./modules/realtime/redis-io.adapter.js";
 
@@ -22,7 +20,14 @@ describe("authenticated HTTP collaboration workflow", () => {
 		email: string | null;
 		name: string;
 		platformRole: string;
+		token: string;
 	}> = [];
+	const tokenFor = (actor: string): string => {
+		const user = users.find((u) => u.name === actor);
+		if (!user) throw new Error(`Missing fixture actor: ${actor}`);
+		return user.token;
+	};
+	const authHeader = (actor: string): string => `Bearer ${tokenFor(actor)}`;
 	const boardIds: string[] = [];
 	beforeAll(async () => {
 		if (!process.env.DATABASE_URL) throw new Error("DATABASE_URL required");
@@ -30,10 +35,11 @@ describe("authenticated HTTP collaboration workflow", () => {
 		vi.stubEnv("OPENAI_API_KEY", "fixture");
 		vi.stubEnv("OPENAI_MODEL", "fixture");
 		vi.stubEnv("LOG_LEVEL", "silent");
-		vi.stubEnv("CLERK_SECRET_KEY", "sk_test_fixture");
-		vi.stubEnv("CLERK_JWT_KEY", "fixture");
-		vi.stubEnv("CLERK_WEBHOOK_SIGNING_SECRET", "whsec_fixture");
-		vi.stubEnv("CLERK_AUTHORIZED_PARTIES", "http://localhost:3000");
+		vi.stubEnv(
+			"BETTER_AUTH_SECRET",
+			"integration-test-better-auth-secret-32-chars",
+		);
+		vi.stubEnv("BETTER_AUTH_URL", "http://127.0.0.1:3001");
 		db = new PrismaClient({
 			adapter: createPrismaAdapter({
 				connectionString: process.env.DATABASE_URL,
@@ -42,29 +48,28 @@ describe("authenticated HTTP collaboration workflow", () => {
 			}),
 		});
 		await db.$connect();
-		for (const name of ["owner", "member", "outsider"])
-			users.push(
-				await db.user.create({
-					data: {
-						name,
-						email: `${randomUUID()}@example.com`,
-						externalAuthId: randomUUID(),
-					},
-				}),
-			);
+		for (const name of ["owner", "member", "outsider"]) {
+			const user = await db.user.create({
+				data: {
+					name,
+					email: `${randomUUID()}@example.com`,
+				},
+			});
+			const token = `it-${name}-${randomUUID()}`;
+			await db.session.create({
+				data: {
+					userId: user.id,
+					token,
+					expiresAt: new Date(Date.now() + 86_400_000),
+				},
+			});
+			users.push({ ...user, token });
+		}
 		const { AppModule } = await import("./app.module.js");
 		const { configureApplication } = await import("./server.js");
 		const module = await Test.createTestingModule({ imports: [AppModule] })
 			.overrideProvider(PrismaService)
 			.useValue(db)
-			.overrideProvider(AuthenticationService)
-			.useValue({
-				authenticate: async (token: string) => {
-					const user = users.find((u) => u.name === token);
-					if (!user) throw new UnauthorizedException();
-					return user;
-				},
-			})
 			.compile();
 		app = module.createNestApplication<NestExpressApplication>({
 			rawBody: true,
@@ -97,7 +102,7 @@ describe("authenticated HTTP collaboration workflow", () => {
 		const server = app.getHttpServer();
 		const created = await request(server)
 			.post("/api/v1/boards")
-			.set("authorization", "Bearer owner")
+			.set("authorization", authHeader("owner"))
 			.send({ title: "HTTP Board" })
 			.expect(201);
 		const boardId = created.body.id;
@@ -105,61 +110,61 @@ describe("authenticated HTTP collaboration workflow", () => {
 		const base = `/api/v1/boards/${boardId}`;
 		await request(server)
 			.get(base)
-			.set("authorization", "Bearer outsider")
+			.set("authorization", authHeader("outsider"))
 			.expect(404);
 		const detail = await request(server)
 			.get(base)
-			.set("authorization", "Bearer owner")
+			.set("authorization", authHeader("owner"))
 			.expect(200);
 		const [first, second] = detail.body.columns;
 		expect(first).toBeDefined();
 		expect(second).toBeDefined();
 		const invitation = await request(server)
 			.post(`${base}/invitations`)
-			.set("authorization", "Bearer owner")
+			.set("authorization", authHeader("owner"))
 			.send({ email: member.email, role: "MEMBER" })
 			.expect(201);
 		await request(server)
 			.post("/api/v1/invitations/accept")
-			.set("authorization", "Bearer outsider")
+			.set("authorization", authHeader("outsider"))
 			.send({ token: invitation.body.token })
 			.expect(403);
 		await request(server)
 			.post("/api/v1/invitations/accept")
-			.set("authorization", "Bearer member")
+			.set("authorization", authHeader("member"))
 			.send({ token: invitation.body.token })
 			.expect(200);
 		await request(server)
 			.post("/api/v1/invitations/accept")
-			.set("authorization", "Bearer member")
+			.set("authorization", authHeader("member"))
 			.send({ token: invitation.body.token })
 			.expect(409);
 		const listed = await request(server)
 			.get(`${base}/invitations`)
-			.set("authorization", "Bearer owner")
+			.set("authorization", authHeader("owner"))
 			.expect(200);
 		expect(JSON.stringify(listed.body)).not.toContain(invitation.body.token);
 		expect(JSON.stringify(listed.body)).not.toContain("tokenHash");
 		const task = await request(server)
 			.post(`${base}/tasks`)
-			.set("authorization", "Bearer member")
+			.set("authorization", authHeader("member"))
 			.set("x-request-id", "workflow-task")
 			.send({ title: "Ship", columnId: first.id })
 			.expect(201);
 		const ahead = await request(server)
 			.post(`${base}/tasks`)
-			.set("authorization", "Bearer member")
+			.set("authorization", authHeader("member"))
 			.send({ title: "Before ship", columnId: first.id })
 			.expect(201);
 		await request(server)
 			.patch(`${base}/tasks/${ahead.body.id}/move`)
-			.set("authorization", "Bearer member")
+			.set("authorization", authHeader("member"))
 			.send({ columnId: first.id, version: 1, beforeTaskId: task.body.id })
 			.expect(200);
 		const ordered = await request(server)
 			.get(`${base}/tasks`)
 			.query({ columnId: first.id })
-			.set("authorization", "Bearer member")
+			.set("authorization", authHeader("member"))
 			.expect(200);
 		expect(ordered.body.tasks.map((t: { id: string }) => t.id)).toEqual([
 			ahead.body.id,
@@ -168,37 +173,37 @@ describe("authenticated HTTP collaboration workflow", () => {
 
 		const moved = await request(server)
 			.patch(`${base}/tasks/${task.body.id}/move`)
-			.set("authorization", "Bearer member")
+			.set("authorization", authHeader("member"))
 			.send({ columnId: second.id, version: 1 })
 			.expect(200);
 		await request(server)
 			.patch(`${base}/tasks/${task.body.id}`)
-			.set("authorization", "Bearer member")
+			.set("authorization", authHeader("member"))
 			.send({ title: "Stale", version: 1 })
 			.expect(409);
 		await request(server)
 			.patch(`${base}/tasks/${task.body.id}`)
-			.set("authorization", "Bearer member")
+			.set("authorization", authHeader("member"))
 			.send({ title: null, version: moved.body.version })
 			.expect(400);
 		await request(server)
 			.patch(`${base}/members/${member.id}`)
-			.set("authorization", "Bearer owner")
+			.set("authorization", authHeader("owner"))
 			.send({ role: "VIEWER" })
 			.expect(200);
 		await request(server)
 			.post(`${base}/tasks`)
-			.set("authorization", "Bearer member")
+			.set("authorization", authHeader("member"))
 			.send({ title: "Forbidden", columnId: first.id })
 			.expect(403);
 		await request(server)
 			.patch(`${base}/members/${member.id}`)
-			.set("authorization", "Bearer owner")
+			.set("authorization", authHeader("owner"))
 			.send({ role: "ADMIN" })
 			.expect(200);
 		const ai = await request(server)
 			.post(`${base}/ai/task-generation-runs`)
-			.set("authorization", "Bearer member")
+			.set("authorization", authHeader("member"))
 			.send({
 				idempotencyKey: "http-ai",
 				input: { instructions: "Review release", count: 1 },
@@ -219,7 +224,7 @@ describe("authenticated HTTP collaboration workflow", () => {
 		});
 		await request(server)
 			.post(`${base}/ai/runs/${ai.body.id}/apply`)
-			.set("authorization", "Bearer member")
+			.set("authorization", authHeader("member"))
 			.send({
 				columnId: first.id,
 				suggestionIndexes: [0],
@@ -230,32 +235,32 @@ describe("authenticated HTTP collaboration workflow", () => {
 
 		const transferred = await request(server)
 			.patch(`${base}/owner`)
-			.set("authorization", "Bearer owner")
+			.set("authorization", authHeader("owner"))
 			.send({ userId: member.id, version: created.body.version })
 			.expect(200);
 		await request(server)
 			.patch(`${base}/archive`)
-			.set("authorization", "Bearer owner")
+			.set("authorization", authHeader("owner"))
 			.send({ version: transferred.body.version })
 			.expect(403);
 		const archived = await request(server)
 			.patch(`${base}/archive`)
-			.set("authorization", "Bearer member")
+			.set("authorization", authHeader("member"))
 			.send({ version: transferred.body.version })
 			.expect(200);
 		await request(server)
 			.post(`${base}/tasks`)
-			.set("authorization", "Bearer member")
+			.set("authorization", authHeader("member"))
 			.send({ title: "Archived", columnId: first.id })
 			.expect(409);
 		await request(server)
 			.patch(`${base}/restore`)
-			.set("authorization", "Bearer member")
+			.set("authorization", authHeader("member"))
 			.send({ version: archived.body.version })
 			.expect(200);
 		await request(server)
 			.get(`${base}/activity`)
-			.set("authorization", "Bearer member")
+			.set("authorization", authHeader("member"))
 			.expect(200);
 		const activity = await db.activity.findFirst({
 			where: { boardId, eventName: "task.created" },
@@ -267,11 +272,11 @@ describe("authenticated HTTP collaboration workflow", () => {
 		expect(event?.requestId).toBe("workflow-task");
 		await request(server)
 			.delete(`${base}/members/${owner.id}`)
-			.set("authorization", "Bearer member")
+			.set("authorization", authHeader("member"))
 			.expect(204);
 		await request(server)
 			.get(base)
-			.set("authorization", "Bearer owner")
+			.set("authorization", authHeader("owner"))
 			.expect(404);
 	});
 	it("queries completion, hierarchy, dates, stable pages, and revoked access across boards", async () => {
@@ -281,16 +286,16 @@ describe("authenticated HTTP collaboration workflow", () => {
 		const get = (path: string, actor = "owner") =>
 			request(server)
 				.get(`/api/v1${path}`)
-				.set("authorization", `Bearer ${actor}`);
+				.set("authorization", authHeader(actor));
 		const post = (path: string, body: object) =>
 			request(server)
 				.post(`/api/v1${path}`)
-				.set("authorization", "Bearer owner")
+				.set("authorization", authHeader("owner"))
 				.send(body);
 		const patch = (path: string, body: object, actor = "owner") =>
 			request(server)
 				.patch(`/api/v1${path}`)
-				.set("authorization", `Bearer ${actor}`)
+				.set("authorization", authHeader(actor))
 				.send(body);
 		const created = await post("/boards", { title: "Query fixture" }).expect(
 			201,
@@ -380,7 +385,7 @@ describe("authenticated HTTP collaboration workflow", () => {
 		}).expect(201);
 		await request(server)
 			.post("/api/v1/invitations/accept")
-			.set("authorization", "Bearer member")
+			.set("authorization", authHeader("member"))
 			.send({ token: invitation.body.token })
 			.expect(200);
 		expect(
@@ -406,14 +411,14 @@ describe("authenticated HTTP collaboration workflow", () => {
 		).toHaveLength(3);
 		await request(server)
 			.delete(`/api/v1${base}/members/${users[1]?.id}`)
-			.set("authorization", "Bearer owner")
+			.set("authorization", authHeader("owner"))
 			.expect(204);
 		expect(
 			(await get(`/tasks?boardId=${id}`, "member").expect(200)).body.tasks,
 		).toEqual([]);
 		await request(server)
 			.delete(`/api/v1${base}/tasks/${parent.body.id}`)
-			.set("authorization", "Bearer owner")
+			.set("authorization", authHeader("owner"))
 			.send({ version: parent.body.version })
 			.expect(204);
 		expect(
@@ -457,11 +462,11 @@ describe("authenticated HTTP collaboration workflow", () => {
 	});
 	it("authenticates the actual Nest Socket.IO gateway and acknowledges scoped joins", async () => {
 		const client = io(`${await app.getUrl()}/realtime`, {
-			auth: { token: "owner" },
+			auth: { token: tokenFor("owner") },
 			autoConnect: false,
 		});
 		const outsider = io(`${await app.getUrl()}/realtime`, {
-			auth: { token: "outsider" },
+			auth: { token: tokenFor("outsider") },
 			autoConnect: false,
 		});
 		try {

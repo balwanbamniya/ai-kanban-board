@@ -12,7 +12,30 @@ for (const [path, status, content] of [
 		signal: AbortSignal.timeout(15000),
 	});
 	assert.equal(response.status, status, `${path} status`);
-	assert.ok((await response.text()).includes(content), `${path} page content`);
+	const html = await response.text();
+	assert.ok(html.includes(content), `${path} page content`);
+	if (path === "/") {
+		const stylesheets = [
+			...html.matchAll(
+				/<link\b[^>]*rel=["']stylesheet["'][^>]*href=["']([^"']+)["'][^>]*>/gi,
+			),
+		].map((match) => match[1]);
+		assert.ok(
+			stylesheets.length > 0,
+			"/ should include at least one stylesheet",
+		);
+		for (const href of stylesheets) {
+			const cssResponse = await fetch(new URL(href, origin), {
+				signal: AbortSignal.timeout(15000),
+			});
+			assert.equal(cssResponse.status, 200, `${href} stylesheet status`);
+			assert.ok(
+				cssResponse.headers.get("content-type")?.includes("text/css"),
+				`${href} stylesheet content-type`,
+			);
+		}
+		console.log(`PASS / stylesheets: ${stylesheets.join(", ")}`);
+	}
 	console.log(`PASS ${path}: ${status}`);
 }
 for (const path of [

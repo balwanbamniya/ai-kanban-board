@@ -64,9 +64,9 @@ describe("database foundation", () => {
 		expect(new Set(board.members.map(({ role }) => role))).toEqual(
 			new Set([BoardRole.ADMIN, BoardRole.MEMBER, BoardRole.VIEWER]),
 		);
-		expect(board.columns.flatMap(({ tasks }) => tasks)).toHaveLength(1);
+		expect(board.columns.flatMap(({ tasks }) => tasks)).toHaveLength(10);
 		expect(board.invitations).toHaveLength(1);
-		expect(board.aiRuns).toHaveLength(1);
+		expect(board.aiRuns).toHaveLength(2);
 	});
 
 	it("rejects a task assigned to a column from another board", async () => {
@@ -250,7 +250,6 @@ describe("database foundation", () => {
 		const invitee = await prisma.user.create({
 			data: {
 				email: `${randomUUID()}@example.test`,
-				externalAuthId: `integration_${randomUUID()}`,
 				name: "Integration Invitee",
 			},
 		});
@@ -416,14 +415,12 @@ describe("database foundation", () => {
 		const removableUser = await prisma.user.create({
 			data: {
 				email: `${randomUUID()}@example.test`,
-				externalAuthId: `integration_${randomUUID()}`,
 				name: "Removable Member",
 			},
 		});
 		const leavingUser = await prisma.user.create({
 			data: {
 				email: `${randomUUID()}@example.test`,
-				externalAuthId: `integration_${randomUUID()}`,
 				name: "Leaving Member",
 			},
 		});
@@ -488,7 +485,6 @@ describe("database foundation", () => {
 		const invitee = await prisma.user.create({
 			data: {
 				email: `${randomUUID()}@example.test`,
-				externalAuthId: `integration_${randomUUID()}`,
 				name: "Expired Invitee",
 			},
 		});
